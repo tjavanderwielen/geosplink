@@ -53,11 +53,13 @@ settings = SettingsCreator(
 )
 
 db_api = DuckDBAPI()  # installs and loads the DuckDB spatial extension automatically
-linker = Linker(input_data, settings, db_api)
+input_table = db_api.register(input_data, dataset_display_name="input_data")
+linker = Linker(input_table, settings)
 ```
 
 `geosplink.Linker` extends Splink's `Linker` with input validation; its normal
-linkage and settings validation functionality remains available.
+linkage and settings validation functionality remains available. With Splink 5,
+register each input with the database API before passing it to the linker.
 
 Individual levels can also be composed into a `CustomComparison`:
 

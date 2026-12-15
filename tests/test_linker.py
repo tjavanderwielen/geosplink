@@ -1,4 +1,6 @@
 import pytest
+import splink
+from splink import DuckDBAPI as SplinkDuckDBAPI
 from splink import Linker as SplinkLinker, SettingsCreator
 from splink.comparison_library import ExactMatch
 from splink.internals.comparison_library import CustomComparison
@@ -99,6 +101,43 @@ def test_null_geometry_may_have_null_bbox(db_api):
     )
     assert isinstance(linker, SplinkLinker)
     assert len(linker.inference.predict().as_pandas_dataframe()) == 1
+
+
+@pytest.mark.skipif(
+    int(splink.__version__.split(".", maxsplit=1)[0]) < 5,
+    reason="Splink 5 requires registered input tables",
+)
+def test_registered_splink_dataframe_input():
+    db_api = SplinkDuckDBAPI()
+    try:
+        input_table = db_api.register(
+            {"unique_id": [1, 2], "name": ["Alice", "Alice"]},
+            dataset_display_name="input_data",
+        )
+        linker = Linker(input_table, _settings(ExactMatch("name")))
+
+        assert isinstance(linker, SplinkLinker)
+        assert len(linker.inference.predict().as_record_list()) == 1
+    finally:
+        db_api._con.close()
+
+
+@pytest.mark.skipif(
+    int(splink.__version__.split(".", maxsplit=1)[0]) < 5,
+    reason="Splink 5 requires registered input tables",
+)
+def test_legacy_raw_input_is_registered_for_splink_5():
+    db_api = SplinkDuckDBAPI()
+    try:
+        linker = Linker(
+            {"unique_id": [1, 2], "name": ["Alice", "Alice"]},
+            _settings(ExactMatch("name")),
+            db_api,
+        )
+
+        assert len(linker.inference.predict().as_record_list()) == 1
+    finally:
+        db_api._con.close()
 
 
 def test_inline_bbox_needs_no_precomputed_columns(db_api):

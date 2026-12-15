@@ -1,5 +1,8 @@
 """Splink linker with input validation for GeoSplink comparisons."""
 
+import inspect
+import logging
+
 import duckdb
 from splink import DuckDBAPI as SplinkDuckDBAPI
 from splink import Linker as SplinkLinker
@@ -42,6 +45,8 @@ _NUMERIC_TYPES = {
     "double",
     "decimal",
 }
+_SPLINK_5 = "db_api" not in inspect.signature(SplinkLinker.__init__).parameters
+_LOG_LEVEL_UNSET = object()
 
 
 def _quote(name: str) -> str:
@@ -55,10 +60,12 @@ class Linker(SplinkLinker):
         self,
         input_table_or_tables,
         settings,
-        db_api,
+        db_api=None,
         set_up_basic_logging=True,
         input_table_aliases=None,
         validate_settings=True,
+        *,
+        log_level=_LOG_LEVEL_UNSET,
     ):
         self._geo_requirements = {}
         if isinstance(settings, SettingsCreator):
@@ -73,14 +80,72 @@ class Linker(SplinkLinker):
                             if prefix is not None:
                                 prefixes.add(prefix)
 
-        super().__init__(
-            input_table_or_tables,
-            settings,
-            db_api,
-            set_up_basic_logging=set_up_basic_logging,
-            input_table_aliases=input_table_aliases,
-            validate_settings=validate_settings,
+        if _SPLINK_5:
+            if db_api is not None and not hasattr(db_api, "register"):
+                if log_level is not _LOG_LEVEL_UNSET:
+                    raise TypeError("log_level was provided more than once")
+                log_level, db_api = db_api, None
+            input_table_or_tables = self._register_v5_inputs(
+                input_table_or_tables, db_api, input_table_aliases
+            )
+            if log_level is _LOG_LEVEL_UNSET:
+                log_level = logging.INFO if set_up_basic_logging else None
+            super().__init__(
+                input_table_or_tables,
+                settings,
+                log_level=log_level,
+                validate_settings=validate_settings,
+            )
+        else:
+            if db_api is None:
+                raise TypeError("db_api is required when using Splink 4")
+            super().__init__(
+                input_table_or_tables,
+                settings,
+                db_api,
+                set_up_basic_logging=set_up_basic_logging,
+                input_table_aliases=input_table_aliases,
+                validate_settings=validate_settings,
+            )
+
+    @staticmethod
+    def _register_v5_inputs(input_tables, db_api, input_table_aliases):
+        from splink.internals.splink_dataframe import SplinkDataFrame
+
+        is_single_table = isinstance(input_tables, SplinkDataFrame) or not isinstance(
+            input_tables, (list, tuple)
         )
+        tables = [input_tables] if is_single_table else list(input_tables)
+        if input_table_aliases is not None and len(input_table_aliases) != len(tables):
+            raise ValueError("input_table_aliases must match the number of input tables")
+
+        existing_tables = [
+            table for table in tables if isinstance(table, SplinkDataFrame)
+        ]
+        if db_api is None and existing_tables:
+            db_api = existing_tables[0].db_api
+        if db_api is None:
+            raise TypeError(
+                "Splink 5 inputs must be registered with a DuckDBAPI before "
+                "constructing Linker"
+            )
+
+        registered_tables = []
+        for i, table in enumerate(tables):
+            alias = (
+                input_table_aliases[i]
+                if input_table_aliases is not None
+                else None
+            )
+            if isinstance(table, SplinkDataFrame):
+                if alias is not None:
+                    table.dataset_display_name = alias
+                registered_tables.append(table)
+            else:
+                kwargs = {"dataset_display_name": alias} if alias is not None else {}
+                registered_tables.append(db_api.register(table, **kwargs))
+
+        return registered_tables[0] if is_single_table else registered_tables
 
     def _validate_input_dfs(self):
         super()._validate_input_dfs()
