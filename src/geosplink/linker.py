@@ -223,7 +223,7 @@ class Linker(SplinkLinker):
                     for i, (condition, _) in enumerate(checks)
                 )
                 try:
-                    result = relation.aggregate(aggregates).fetchone()
+                    result = relation.aggregate(aggregates).fetchall()[0]
                 except duckdb.InvalidInputException as exc:
                     raise ValueError(
                         f"GeoSplink input validation failed: {alias}: {geometry} "
