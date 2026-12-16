@@ -1,3 +1,6 @@
+import logging
+from unittest.mock import patch
+
 import pytest
 import splink
 from splink import DuckDBAPI as SplinkDuckDBAPI
@@ -120,6 +123,41 @@ def test_registered_splink_dataframe_input():
         assert len(linker.inference.predict().as_record_list()) == 1
     finally:
         db_api._con.close()
+
+
+@pytest.mark.skipif(
+    int(splink.__version__.split(".", maxsplit=1)[0]) < 5,
+    reason="Splink 5 accepts a positional log level",
+)
+@pytest.mark.parametrize(
+    ("args", "kwargs", "expected"),
+    [
+        ((), {}, logging.INFO),
+        ((None,), {}, None),
+        ((logging.DEBUG,), {}, logging.DEBUG),
+        ((), {"log_level": None}, None),
+        ((), {"set_up_basic_logging": False}, None),
+    ],
+)
+def test_splink_5_log_level_normalization(args, kwargs, expected):
+    db_api = SplinkDuckDBAPI()
+    try:
+        input_table = db_api.register({"unique_id": [1], "name": ["Alice"]})
+        settings = _settings(ExactMatch("name"))
+        with patch.object(SplinkLinker, "__init__", return_value=None) as init:
+            Linker(input_table, settings, *args, **kwargs)
+        assert init.call_args.kwargs["log_level"] == expected
+    finally:
+        db_api._con.close()
+
+
+@pytest.mark.skipif(
+    int(splink.__version__.split(".", maxsplit=1)[0]) < 5,
+    reason="Splink 5 accepts a positional log level",
+)
+def test_splink_5_rejects_duplicate_none_log_level():
+    with pytest.raises(TypeError, match="log_level was provided more than once"):
+        Linker(None, _settings(ExactMatch("name")), None, log_level=None)
 
 
 @pytest.mark.skipif(

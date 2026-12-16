@@ -46,6 +46,7 @@ _NUMERIC_TYPES = {
     "decimal",
 }
 _SPLINK_5 = "db_api" not in inspect.signature(SplinkLinker.__init__).parameters
+_DB_API_UNSET = object()
 _LOG_LEVEL_UNSET = object()
 
 
@@ -60,7 +61,7 @@ class Linker(SplinkLinker):
         self,
         input_table_or_tables,
         settings,
-        db_api=None,
+        db_api=_DB_API_UNSET,
         set_up_basic_logging=True,
         input_table_aliases=None,
         validate_settings=True,
@@ -81,7 +82,9 @@ class Linker(SplinkLinker):
                                 prefixes.add(prefix)
 
         if _SPLINK_5:
-            if db_api is not None and not hasattr(db_api, "register"):
+            if db_api is _DB_API_UNSET:
+                db_api = None
+            elif not hasattr(db_api, "register"):
                 if log_level is not _LOG_LEVEL_UNSET:
                     raise TypeError("log_level was provided more than once")
                 log_level, db_api = db_api, None
@@ -97,7 +100,7 @@ class Linker(SplinkLinker):
                 validate_settings=validate_settings,
             )
         else:
-            if db_api is None:
+            if db_api is _DB_API_UNSET or db_api is None:
                 raise TypeError("db_api is required when using Splink 4")
             super().__init__(
                 input_table_or_tables,
