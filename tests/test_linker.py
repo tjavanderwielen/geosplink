@@ -103,7 +103,7 @@ def test_null_geometry_may_have_null_bbox(db_api):
         data, _settings(GeoOverlap("geometry", bbox_prefix="bounds")), db_api
     )
     assert isinstance(linker, SplinkLinker)
-    assert len(linker.inference.predict().as_pandas_dataframe()) == 1
+    assert len(linker.inference.predict().as_duckdbpyrelation().fetchall()) == 1
 
 
 @pytest.mark.skipif(
@@ -183,7 +183,7 @@ def test_inline_bbox_needs_no_precomputed_columns(db_api):
     for suffix in ("minx", "miny", "maxx", "maxy"):
         del data[f"bounds_{suffix}"]
     linker = Linker(data, _settings(GeoOverlap("geometry")), db_api)
-    assert len(linker.inference.predict().as_pandas_dataframe()) == 1
+    assert len(linker.inference.predict().as_duckdbpyrelation().fetchall()) == 1
 
 
 def test_custom_geo_level_validates_bbox(db_api):
@@ -204,4 +204,4 @@ def test_custom_geo_level_validates_bbox(db_api):
 def test_splink_comparison_still_works(db_api):
     data = {"unique_id": [1, 2], "name": ["Alice", "Alice"]}
     linker = Linker(data, _settings(ExactMatch("name")), db_api)
-    assert len(linker.inference.predict().as_pandas_dataframe()) == 1
+    assert len(linker.inference.predict().as_duckdbpyrelation().fetchall()) == 1
