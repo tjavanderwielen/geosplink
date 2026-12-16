@@ -15,7 +15,7 @@ dependencies = ["splink>=4.0", "duckdb>=0.10"]
 Repository = "https://github.com/tjavanderwielen/geosplink"
 
 [project.optional-dependencies]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=7.0", "pandas>=1.5"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/geosplink"]
