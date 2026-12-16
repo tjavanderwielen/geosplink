@@ -116,6 +116,8 @@ class Linker(SplinkLinker):
             input_tables, (list, tuple)
         )
         tables = [input_tables] if is_single_table else list(input_tables)
+        if isinstance(input_table_aliases, str):
+            input_table_aliases = [input_table_aliases]
         if input_table_aliases is not None and len(input_table_aliases) != len(tables):
             raise ValueError("input_table_aliases must match the number of input tables")
 
