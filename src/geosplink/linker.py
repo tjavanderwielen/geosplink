@@ -2,6 +2,7 @@
 
 import inspect
 import logging
+from collections.abc import Sequence
 
 import duckdb
 from splink import DuckDBAPI as SplinkDuckDBAPI
@@ -48,6 +49,7 @@ _NUMERIC_TYPES = {
 _SPLINK_5 = "db_api" not in inspect.signature(SplinkLinker.__init__).parameters
 _DB_API_UNSET = object()
 _LOG_LEVEL_UNSET = object()
+_ARG_UNSET = object()
 
 
 def _quote(name: str) -> str:
@@ -62,12 +64,41 @@ class Linker(SplinkLinker):
         input_table_or_tables,
         settings,
         db_api=_DB_API_UNSET,
-        set_up_basic_logging=True,
-        input_table_aliases=None,
-        validate_settings=True,
-        *,
+        *args,
+        set_up_basic_logging=_ARG_UNSET,
+        input_table_aliases=_ARG_UNSET,
+        validate_settings=_ARG_UNSET,
         log_level=_LOG_LEVEL_UNSET,
     ):
+        v5_positional = (
+            _SPLINK_5 and db_api is not _DB_API_UNSET and not hasattr(db_api, "register")
+        )
+        names = (
+            ("validate_settings",)
+            if v5_positional
+            else ("set_up_basic_logging", "input_table_aliases", "validate_settings")
+        )
+        values = {
+            "set_up_basic_logging": set_up_basic_logging,
+            "input_table_aliases": input_table_aliases,
+            "validate_settings": validate_settings,
+        }
+        if len(args) > len(names):
+            raise TypeError("too many positional arguments")
+        for name, value in zip(names, args):
+            if values[name] is not _ARG_UNSET:
+                raise TypeError(f"{name} was provided more than once")
+            values[name] = value
+        set_up_basic_logging = values["set_up_basic_logging"]
+        input_table_aliases = values["input_table_aliases"]
+        validate_settings = values["validate_settings"]
+        if set_up_basic_logging is _ARG_UNSET:
+            set_up_basic_logging = True
+        if input_table_aliases is _ARG_UNSET:
+            input_table_aliases = None
+        if validate_settings is _ARG_UNSET:
+            validate_settings = True
+
         self._geo_requirements = {}
         if isinstance(settings, SettingsCreator):
             for comparison in settings.comparisons:
@@ -115,8 +146,10 @@ class Linker(SplinkLinker):
     def _register_v5_inputs(input_tables, db_api, input_table_aliases):
         from splink.internals.splink_dataframe import SplinkDataFrame
 
-        is_single_table = isinstance(input_tables, SplinkDataFrame) or not isinstance(
-            input_tables, (list, tuple)
+        is_single_table = isinstance(
+            input_tables, (SplinkDataFrame, str, bytes)
+        ) or not isinstance(
+            input_tables, Sequence
         )
         tables = [input_tables] if is_single_table else list(input_tables)
         if isinstance(input_table_aliases, str):

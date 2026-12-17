@@ -1,5 +1,6 @@
 import logging
-from unittest.mock import patch
+from collections import UserList
+from unittest.mock import Mock, patch
 
 import pytest
 import splink
@@ -158,6 +159,86 @@ def test_splink_5_log_level_normalization(args, kwargs, expected):
 def test_splink_5_rejects_duplicate_none_log_level():
     with pytest.raises(TypeError, match="log_level was provided more than once"):
         Linker(None, _settings(ExactMatch("name")), None, log_level=None)
+
+
+@pytest.mark.skipif(
+    int(splink.__version__.split(".", maxsplit=1)[0]) < 5,
+    reason="Splink 5 accepts positional settings validation",
+)
+def test_splink_5_positional_validation_and_legacy_logging_keyword():
+    db_api = SplinkDuckDBAPI()
+    try:
+        input_table = db_api.register({"unique_id": [1], "name": ["Alice"]})
+        settings = _settings(ExactMatch("name"))
+        with patch.object(SplinkLinker, "__init__", return_value=None) as init:
+            Linker(
+                input_table, settings, logging.DEBUG, False, set_up_basic_logging=True
+            )
+        assert init.call_args.kwargs == {
+            "log_level": logging.DEBUG,
+            "validate_settings": False,
+        }
+        with pytest.raises(
+            TypeError, match="validate_settings was provided more than once"
+        ):
+            Linker(input_table, settings, None, False, validate_settings=True)
+    finally:
+        db_api._con.close()
+
+
+@pytest.mark.skipif(
+    int(splink.__version__.split(".", maxsplit=1)[0]) < 5,
+    reason="Splink 5 requires registered input tables",
+)
+def test_registered_input_sequence():
+    db_api = SplinkDuckDBAPI()
+    try:
+        tables = UserList(
+            [
+                db_api.register({"unique_id": [1], "name": ["Alice"]}),
+                db_api.register({"unique_id": [2], "name": ["Alice"]}),
+            ]
+        )
+        linker = Linker(tables, _settings(ExactMatch("name"), "link_only"))
+        assert len(linker.inference.predict().as_record_list()) == 1
+    finally:
+        db_api._con.close()
+
+
+@pytest.mark.parametrize("table", ["table_name", b"table_name"])
+def test_splink_5_string_and_bytes_inputs_are_single_tables(table):
+    db_api = Mock()
+    registered = Linker._register_v5_inputs(table, db_api, None)
+    db_api.register.assert_called_once_with(table)
+    assert registered is db_api.register.return_value
+
+
+@pytest.mark.parametrize("splink_5", [False, True])
+def test_legacy_positional_constructor_arguments(splink_5):
+    db_api = Mock()
+    settings = _settings(ExactMatch("name"))
+    with patch("geosplink.linker._SPLINK_5", splink_5), patch.object(
+        SplinkLinker, "__init__", return_value=None
+    ) as init:
+        Linker("input", settings, db_api, False, "customers", False)
+        if splink_5:
+            db_api.register.assert_called_once_with(
+                "input", dataset_display_name="customers"
+            )
+            assert init.call_args.kwargs == {
+                "log_level": None,
+                "validate_settings": False,
+            }
+        else:
+            assert init.call_args.kwargs == {
+                "set_up_basic_logging": False,
+                "input_table_aliases": "customers",
+                "validate_settings": False,
+            }
+        with pytest.raises(
+            TypeError, match="set_up_basic_logging was provided more than once"
+        ):
+            Linker("input", settings, db_api, False, set_up_basic_logging=True)
 
 
 @pytest.mark.skipif(
